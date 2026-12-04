@@ -1,0 +1,4 @@
+# Keep Unix line endings everywhere: the shell scripts and units run on the Pi,
+# and root.cmd compares the Pi's code with this copy byte for byte.
+* text=auto eol=lf
+*.cmd text eol=crlf
