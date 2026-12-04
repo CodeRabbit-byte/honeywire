@@ -1,0 +1,7 @@
+data/
+background/pi.json
+node_modules/
+*.tgz
+*.log
+.env
+*.key

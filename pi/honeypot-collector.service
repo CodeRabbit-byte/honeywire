@@ -1,0 +1,26 @@
+[Unit]
+Description=Honeypot collector (reads the sensor's one-way pipe, logs, alerts on Discord)
+OnFailure=honeypot-notify@%n.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node %h/honeypot/collector/collector.mjs
+WorkingDirectory=%h/honeypot
+Environment=HONEYPOT_FIFO=/run/honeypot/events HONEYPOT_KEY=/etc/honeypot/hmac.key
+Restart=on-failure
+RestartSec=15
+Nice=19
+CPUQuota=20%
+MemoryMax=320M
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=default.target

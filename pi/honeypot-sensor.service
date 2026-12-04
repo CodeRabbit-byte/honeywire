@@ -1,0 +1,75 @@
+[Unit]
+Description=Honeypot sensor (internet login trap + LAN tripwire), records text only
+After=network-online.target systemd-tmpfiles-setup.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hpsensor
+Group=hpsensor
+ExecStart=/usr/bin/node --jitless /opt/honeypot/sensor/sensor.mjs
+Environment=HONEYPOT_FIFO=/run/honeypot/events
+LoadCredential=hmac:/etc/honeypot/hmac.key
+Restart=on-failure
+RestartSec=10
+
+# Small and polite next to the bots.
+Nice=19
+CPUQuota=20%
+MemoryMax=160M
+TasksMax=32
+
+# Bind the low tripwire ports, nothing else.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+SocketBindAllow=tcp:21
+SocketBindAllow=tcp:23
+SocketBindAllow=tcp:445
+SocketBindAllow=tcp:3389
+SocketBindAllow=tcp:5900
+SocketBindAllow=tcp:8080
+SocketBindAllow=tcp:554
+SocketBindAllow=tcp:1883
+SocketBindAllow=tcp:3306
+SocketBindAllow=tcp:6379
+SocketBindAllow=tcp:2222
+SocketBindAllow=tcp:2323
+SocketBindDeny=any
+
+# No home directories (bot tokens live there), read-only system, no devices.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=-/run/honeypot
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+PrivateIPC=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+KeyringMode=private
+UMask=0077
+
+# Inbound TCP only: the connect() syscall is blocked, so the sensor cannot
+# open a connection to the internet, the LAN or anything on this Pi.
+# IPv4 only: the sensor binds 0.0.0.0, and there is no IPv6 firewall rule for
+# these ports. Denying AF_INET6 at the kernel means even an accidental '::'
+# bind in the code could not expose the ports over the Pi's public IPv6.
+RestrictAddressFamilies=AF_INET
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources connect
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

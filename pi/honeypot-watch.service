@@ -1,0 +1,25 @@
+[Unit]
+Description=Pi watch (SSH logins, sudo, new ports, access-file changes, updates, disk, public IP)
+OnFailure=honeypot-notify@%n.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node %h/honeypot/watch/watch.mjs
+WorkingDirectory=%h/honeypot
+Restart=on-failure
+RestartSec=20
+Nice=19
+CPUQuota=20%
+MemoryMax=160M
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=default.target

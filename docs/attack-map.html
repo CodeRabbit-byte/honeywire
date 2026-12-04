@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Honeypot Attack Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a clear security explainer for the network's owner
+   IDEA a network schematic on an instrument panel: zones as plates, the attack as a pointer moving along a route
+   PICTURE full-width map of internet, router, home Wi-Fi and the Pi; the attacker's route in orange, catches in Discord blurple
+   COLOUR aluminium ground, black ink, orange attacker, blurple alerts
+   TYPE Geist 600 titles + Geist text
+   LAYOUT title and switches across the top, map full width, step detail in three columns below; phone: stacked, map scrolls sideways */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#121315,#ececee);--mute:light-dark(#555962,#a3a6ad);--panel:light-dark(#f8f8f9,#1c1e21);--zone:light-dark(#d9dade,#101113);--pi:light-dark(#eeeff1,#22252a);--line:light-dark(#b8bbc1,#3b3e44);--card:light-dark(#ffffff,#26292e);--att:light-dark(#e84500,#ff6a26);--alert:light-dark(#4450c8,#8f97ff)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;font-weight:600;margin:0 0 12px;text-wrap:balance;max-width:20ch}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.01em;font-weight:600;margin:0 0 8px}
+h3{font-size:17px;margin:0 0 6px;font-weight:600}
+p{margin:0 0 10px}
+.lede{color:var(--mute);max-width:62ch;margin:0}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end}
+.switches{display:grid;gap:10px;justify-items:end}
+.seg{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px;flex-wrap:wrap}
+.seg button,.nav button{font:inherit;font-size:15px;font-weight:500;min-height:44px;padding:0 16px;border:0;border-radius:8px;background:transparent;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg button:focus-visible,.nav button:focus-visible,.chip:focus-visible{outline:3px solid var(--att);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin:22px 0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:inherit;font-size:14px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer;white-space:nowrap}
+.chip b{font-weight:600;margin-right:6px;color:var(--mute)}
+.chip[aria-current=step]{border-color:var(--att);box-shadow:inset 0 0 0 1px var(--att)}
+.chip[aria-current=step] b{color:var(--att)}
+.nav{display:flex;gap:6px}
+.nav button{border:1px solid var(--line);background:var(--panel)}
+.outcome{font-weight:600;font-size:17px;margin:0 0 8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.outcome i{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
+.scroll{overflow-x:auto;border-radius:12px;border:1px solid var(--line)}
+.fig{position:relative;min-width:760px;height:480px;background:var(--panel)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;font-family:inherit}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;color:var(--mute);font-size:14px;margin-top:10px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend i{display:inline-block;width:26px;height:0;border-top:3px solid var(--c)}
+.legend i.ring{width:14px;height:14px;border:2.5px solid var(--c);border-radius:4px}
+.legend i.ghost{width:18px;height:14px;border:1.5px dashed var(--line);border-radius:4px}
+.detail{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.card.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.card .tag{font-weight:600;color:var(--c)}
+.step .k{color:var(--mute);font-size:14px;margin-bottom:4px}
+.dark{background:var(--zone)}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 28px;padding:0;margin:16px 0 0;list-style:none}
+.cols li{border-top:2px solid var(--ink);padding-top:10px}
+.cols b{display:block}
+.cols span{color:var(--mute)}
+table{width:100%;border-collapse:collapse;margin-top:14px;background:var(--panel);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+thead th{font-size:14px;color:var(--mute);font-weight:500}
+tr.grp th{background:var(--pi);font-size:15px}
+td.w{color:var(--alert);font-weight:600}
+td.n{color:var(--att);font-weight:600}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.note{color:var(--mute);font-size:14px;margin-top:14px}
+@media(max-width:900px){.detail{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.detail .step{grid-column:1/-1}.cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){.top{grid-template-columns:minmax(0,1fr)}.switches{justify-items:start}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.detail{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 4px}.stack td::before{content:attr(data-l);color:var(--mute);font-weight:400}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<section class="band">
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Outsiders hit a decoy. Insiders trip an alarm at every step.</h1>
+      <p class="lede">Step through how an attack on your home network unfolds: from the internet, and from a device already on your Wi-Fi. Switch the honeypot off to see the same attack against the bare Pi.</p>
+    </div>
+    <div class="switches">
+      <div class="seg" role="group" aria-label="Where the attack starts">
+        <button id="sc-out" aria-pressed="true">From the internet</button>
+        <button id="sc-in" aria-pressed="false">From inside the Wi-Fi</button>
+      </div>
+      <div class="seg" role="group" aria-label="Honeypot">
+        <button id="m-with" aria-pressed="true">With honeypot</button>
+        <button id="m-no" aria-pressed="false">Without</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="bar">
+    <div class="chips" id="chips"></div>
+    <div class="nav">
+      <button id="prev" aria-label="Previous step">Back</button>
+      <button id="play">Play</button>
+      <button id="next" aria-label="Next step">Next</button>
+    </div>
+  </div>
+
+  <p class="outcome" id="outcome" aria-live="polite"></p>
+  <figure style="margin:0">
+    <div class="scroll"><div class="fig" id="fig"><svg id="map" role="img" aria-label="Map of the internet, the router, the home Wi-Fi and the Raspberry Pi, with the attacker's route for the current step"></svg></div></div>
+    <figcaption class="legend">
+      <span><i style="--c:var(--att)"></i>Attacker's route</span>
+      <span><i class="ring" style="--c:var(--alert)"></i>Caught here; ringed Discord means an alert on your phone</span>
+      <span><i class="ghost"></i>Honeypot part switched off</span>
+    </figcaption>
+  </figure>
+
+  <div class="detail">
+    <div class="step"><p class="k" id="k"></p><h2 id="st"></h2><p id="act"></p></div>
+    <div class="card" id="c-with" style="--c:var(--alert)"><h3>With the honeypot</h3><p class="tag" id="w-tag"></p><p id="w-txt"></p></div>
+    <div class="card" id="c-no" style="--c:var(--att)"><h3>Without it</h3><p class="tag" id="n-tag"></p><p id="n-txt"></p></div>
+  </div>
+  <p class="note">Shows the honeypot as set up on 4 December 2026. The key-only SSH in the inside attack applies once ssh-harden.cmd has run, and the four camera, smart-home and database tripwires once root.cmd has run again.</p>
+</div>
+</section>
+
+<section class="band dark">
+<div class="wrap">
+  <h2>Every step, side by side</h2>
+  <p class="lede">From outside the honeypot mostly records: the router already keeps the real Pi hidden. Inside the Wi-Fi it is the difference between an alarm and silence.</p>
+  <table class="stack" id="score">
+    <thead><tr><th>Step</th><th>What the attacker does</th><th>With the honeypot</th><th>Without it</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+  <h2>Nine layers between an attacker's keystroke and anything that matters</h2>
+  <p class="lede">The internet-facing part is built so that taking it over gets an attacker almost nothing. Each layer still holds if the one before it fails.</p>
+  <ul class="cols">
+    <li><b>Fixed replies</b><span>Canned prompts and refusals only. Nothing typed is echoed, parsed as a command or run.</span></li>
+    <li><b>Hard limits</b><span>4 KB per connection, 3 logins, 4 connections and 20 events per address per minute, 128 open at most.</span></li>
+    <li><b>Text cleaned at the edge</b><span>Every byte outside printable ASCII becomes \xNN, so no escape codes or lookalike letters get through.</span></li>
+    <li><b>Sandbox</b><span>Its own user, no home folders, read-only system, 160 MB, no privileges, and connect() blocked: it cannot call out.</span></li>
+    <li><b>One-way pipe</b><span>The sensor can write to the pipe and never read it. The kernel enforces the direction.</span></li>
+    <li><b>Signed lines</b><span>Each line carries an HMAC-SHA256 signature; anything else on the Pi writing to the pipe fails the check.</span></li>
+    <li><b>Strict checks</b><span>Exact keys, types, lengths and sequence numbers. Replays and odd shapes are dropped and counted.</span></li>
+    <li><b>Safe Discord posts</b><span>Attacker text only inside code formatting, no @everyone or pings, no link previews, capped per hour.</span></li>
+    <li><b>Firewall</b><span>Tripwires reachable from the home network only, the trap over IPv4 only, the real SSH from the LAN only.</span></li>
+  </ul>
+</div>
+</section>
+
+<section class="band dark">
+<div class="wrap two">
+  <div>
+    <h2>What it still cannot stop</h2>
+    <ul>
+      <li><b>A bug in Node.js or the Linux kernel</b> that escapes the sandbox. The sandbox shrinks what that attacker could do; only a separate device would isolate it completely.</li>
+      <li><b>Someone holding your SSH key.</b> They get in; the Pi watch tells you at once. Keep the private key only on your own machines and the backup drive.</li>
+      <li><b>Hands on the Pi.</b> Unplugging it or reading the SD card bypasses everything here.</li>
+      <li><b>A hacked router.</b> The Pi cannot see inside it, which is why the router checklist matters.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Where it is quiet or noisy</h2>
+    <ul>
+      <li><b>Alerts come from the Pi itself.</b> If it is off or offline, Discord simply goes quiet.</li>
+      <li><b>Tripwires detect; they do not block.</b> An insider is caught in seconds, not stopped.</li>
+      <li><b>Internet hits wait for the morning digest</b>, so the bots that hit you every day do not ping your phone every few minutes.</li>
+      <li><b>Phones with private Wi-Fi addresses</b> can show up as a new device when the address rotates.</li>
+    </ul>
+  </div>
+</div>
+</section>
+
+<script>
+{
+const NODES = {
+  discord:{x:.1,y:.2,n:'Discord',s:'your phone'},
+  att_out:{x:.1,y:.66,n:'Bot',s:'internet',bad:1},
+  router:{x:.21,y:.45,n:'Router',s:'front door'},
+  pc:{x:.36,y:.2,n:'Your PC',s:'canary file'},
+  att_in:{x:.36,y:.8,n:'Intruder',s:'on the Wi-Fi',bad:1},
+  sensor:{x:.585,y:.2,n:'Fake ports',s:'sensor',hp:1},
+  pipe:{x:.735,y:.2,n:'Pipe',s:'one-way',hp:1},
+  collector:{x:.885,y:.2,n:'Collector',s:'alerts',hp:1},
+  ssh:{x:.585,y:.55,n:'Real SSH',s:'port 22'},
+  watch:{x:.885,y:.55,n:'Pi watch',s:'logins, files',hp:1},
+  files:{x:.66,y:.85,n:'Secrets',s:'tokens, keys'},
+  honey:{x:.86,y:.85,n:'Honey files',s:'fake secrets',hp:1}
+};
+const EDGES = [['att_out','router'],['router','pc'],['router','att_in'],['router','sensor'],['router','ssh','LAN only'],['sensor','pipe'],['pipe','collector'],['ssh','files'],['ssh','honey'],['ssh','watch','watched'],['collector','watch','checks in']];
+
+const R = (...ids) => ids;
+const STEPS = {
+  out: [
+    {t:'Scan', act:'A bot sweeps every address on the internet for open SSH (22) and Telnet (23). A home connection gets probed within minutes of coming online, all day, every day.',
+     w:{r:R('att_out','router','sensor'), at:'sensor', tag:'Recorded', txt:'The router forwards 22 and 23 to the fake ports. The sensor answers with a believable banner and records the address and the client\'s name. The real SSH is not reachable from outside at all.'},
+     n:{r:R('att_out','router','ssh'), tag:'Finds the real login', txt:'If SSH is forwarded to the Pi (the usual way to log in from anywhere), the bot reaches the real login. If nothing is forwarded, the scan finds nothing, and you learn nothing either.'}},
+    {t:'Guess passwords', act:'It tries thousands of common logins: root/root, admin/admin, pi/raspberry, the factory passwords of cameras and routers.',
+     w:{r:R('att_out','router','sensor'), at:'sensor', tag:'Refused and recorded', txt:'Every pair is written down and refused. No login can succeed because there is no shell behind it. At most 3 tries per connection and 4 connections per address.'},
+     n:{r:R('att_out','router','ssh'), tag:'One weak password away', txt:'Each guess hits the real login. One weak or reused password and the bot is in, and nothing records the attempt.'}},
+    {t:'Send a payload', act:'Instead of a password it sends terminal escape codes, a flood of junk or a crafted packet, hoping to crash the service into running its code.',
+     w:{r:R('att_out','router','sensor'), at:'sensor', tag:'Defused', txt:'Input is cut off at 4 KB, every unprintable byte becomes plain \\xNN text, and the replies are fixed strings. Nothing is echoed, interpreted or executed.'},
+     n:{r:R('att_out','router','ssh'), tag:'Runs as the service', txt:'A bug in an exposed service is the classic way in: the payload runs with that service\'s rights.'}},
+    {t:'Break out', act:'Suppose a bug in Node.js itself handed the attacker the sensor process. Next it reaches for the bot tokens, calls home, or turns on the rest of the network.',
+     w:{r:R('att_out','router','sensor'), box:1, tag:'Contained in the sandbox', txt:'The sensor runs as its own user: home folders are invisible, it cannot open any connection, the system is read-only and memory is capped. Its only exit is a pipe it can write to and never read.'},
+     n:{r:R('att_out','router','ssh','files'), tag:'Owns the Pi', txt:'The attacker runs as your normal user: bot tokens, SSH keys, every other project, and a foothold inside your network.'}},
+    {t:'Poison the reports', act:'From the sensor it writes forged messages, hoping to slip commands into the collector or ping @everyone in your Discord.',
+     w:{r:R('att_out','router','sensor','pipe','collector'), at:'collector', tag:'Rejected', txt:'Every line needs a valid signature, an exact shape and the next sequence number. Bad lines are dropped and counted, and lines that fail the checks trigger a health warning.'},
+     n:{r:R(), tag:'Nothing to poison', txt:'There is no pipe and no report, so nothing to poison, but also no record of anything that came before.'}},
+    {t:'You find out', act:'The attack is over. What do you know about it?',
+     w:{r:R(), at:'collector', alert:1, tag:'Morning digest', txt:'Just after midnight the digest lists the addresses, their countries and the top passwords tried. With an AbuseIPDB key the addresses are reported, and Mondays bring the weekly trend.'},
+     n:{r:R(), tag:'You don\'t', txt:'Nothing was written down. You learn about it when something breaks.'}}
+  ],
+  in: [
+    {t:'Get on the Wi-Fi', act:'An infected laptop, a cheap smart plug with malware, or a guest\'s phone joins your network. It is now behind the router, where the internet cannot reach.',
+     w:{r:R('att_in'), at:'collector', alert:1, tag:'New-device alert', txt:'Every 5 minutes the collector takes a roll call of the network. A device never seen before is alerted once, after a 24-hour learning period.'},
+     n:{r:R('att_in'), tag:'Unnoticed', txt:'Nobody keeps a list of what is on the network, so the new device blends in.'}},
+    {t:'Map the network', act:'It scans every address for open ports to choose its next target.',
+     w:{r:R('att_in','router','sensor'), at:'sensor', alert:1, tag:'Alert in seconds', txt:'Touching any of the 10 tripwire ports (FTP, Telnet, SMB, Remote Desktop, VNC, web admin, camera stream, MQTT, MySQL, Redis) sends an alert at once. Nothing on your network has a reason to touch them.'},
+     n:{r:R('att_in','router','ssh'), tag:'Finds the real SSH', txt:'The scan is silent and turns up the Pi\'s real SSH, ready for the next step.'}},
+    {t:'Pose as the router', act:'It answers network address requests as if it were the router, so your other devices send their traffic through it (a man-in-the-middle).',
+     w:{r:R('att_in','router'), at:'collector', alert:1, tag:'Router-change alert', txt:'The collector remembers the router\'s hardware address. If another device claims to be the router, Discord gets a warning.'},
+     n:{r:R('att_in','router','pc'), tag:'Silent man-in-the-middle', txt:'Traffic from your PC and phones quietly flows through the intruder.'}},
+    {t:'Try logins', act:'It tries default passwords on whatever answered, or uses a login it found in a file on your PC.',
+     w:{r:R('att_in','router','sensor'), at:'sensor', alert:1, tag:'Recorded; the canary trips', txt:'The fake services record each login and refuse it. The fake router login planted on your PC sets off CANARY TRIPPED. The real SSH takes keys only, so guessed passwords are useless, and 5 failures in 10 minutes alert.'},
+     n:{r:R('att_in','router','ssh'), tag:'Guesses hit the real login', txt:'Every guess goes straight at the real SSH, with no record and no alert.'}},
+    {t:'Log in to the Pi', act:'Worst case: it has stolen your SSH key from your PC and logs in for real.',
+     w:{r:R('att_in','router','ssh'), at:'watch', thru:1, alert:1, tag:'In, but you know', txt:'The Pi watch alerts on a login from an unknown address, on sudo, on any new listening port, and on changes to SSH keys, cron and services. If someone stops the watch, the collector notices within 10 minutes.'},
+     n:{r:R('att_in','router','ssh'), tag:'In, and stays', txt:'It plants its own key or a scheduled job and comes back whenever it likes.'}},
+    {t:'Loot the files', act:'It searches the home folder for anything that looks like a token, a key or a password.',
+     w:{r:R('att_in','router','ssh','honey'), at:'honey', alert:1, tag:'Honey file trips', txt:'Fake secrets sit where a thief looks first. Opening one sends HONEY FILE TRIPPED with who is logged in. Each day\'s log fingerprint is already in Discord, so edits to the logs show.'},
+     n:{r:R('att_in','router','ssh','files'), tag:'Tokens stolen', txt:'The bot tokens and keys are copied out. Your bots get taken over and you hear about it from someone else.'}}
+  ]
+};
+
+const $ = (id) => document.getElementById(id);
+const svg = $('map');
+let sc = 'out', mode = 'w', step = 0, playing = null, anim = null;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+
+function box(W){ return Math.round(Math.min(132, Math.max(96, W * .115))); }
+function pt(id, W, H){ const n = NODES[id]; return [n.x * W, n.y * H]; }
+
+function draw(animate){
+  const W = svg.clientWidth, H = svg.clientHeight;
+  if (!W || !H) return;
+  const s = STEPS[sc][step], v = s[mode];
+  const bw = box(W), bh = 46, on = mode === 'w';
+  let h = '';
+  // zones
+  h += `<rect x="0" y="0" width="${.21 * W}" height="${H}" fill="var(--zone)"/>`;
+  h += `<rect x="${.47 * W}" y="10" width="${.53 * W - 10}" height="${H - 20}" rx="12" fill="var(--pi)" stroke="var(--line)"/>`;
+  h += `<text x="14" y="${H - 16}" class="zl">Internet</text>`;
+  h += `<text x="${.21 * W + 14}" y="${H - 16}" class="zl">Home Wi-Fi</text>`;
+  h += `<text x="${.47 * W + 14}" y="${H - 24}" class="zl">Raspberry Pi</text>`;
+  if (on) {
+    const [x, y] = pt('sensor', W, H);
+    h += `<rect x="${x - bw / 2 - 9}" y="${y - bh / 2 - 9}" width="${bw + 18}" height="${bh + 18}" rx="10" fill="none" stroke="var(--ink)" stroke-width="${v.box ? 3 : 1.2}" stroke-dasharray="5 4"/>`;
+    h += `<text x="${x - bw / 2 - 9}" y="${y - bh / 2 - 15}" class="el">sandbox</text>`;
+  }
+  // links
+  for (const [a, b, label] of EDGES) {
+    const off = !on && (NODES[a].hp || NODES[b].hp);
+    const [x1, y1] = pt(a, W, H), [x2, y2] = pt(b, W, H);
+    h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--line)" stroke-width="1.5" ${off || label && label !== 'LAN only' ? 'stroke-dasharray="4 4"' : ''} opacity="${off ? .35 : 1}"/>`;
+    if (label && !off) {
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      h += x1 === x2 ? `<text x="${mx + 8}" y="${my + 4}" class="el">${label}</text>` : `<text x="${mx}" y="${my - 9}" text-anchor="middle" class="el">${label}</text>`;
+    }
+  }
+  // route
+  const pts = v.r.map((id) => pt(id, W, H));
+  if (pts.length > 1) h += `<polyline points="${pts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="var(--att)" stroke-width="3.5" stroke-linejoin="round"/>`;
+  // nodes
+  const end = v.r[v.r.length - 1];
+  for (const [id, n] of Object.entries(NODES)) {
+    const [x, y] = pt(id, W, H);
+    const off = !on && n.hp;
+    const caught = on && v.at === id, rang = on && v.alert && id === 'discord';
+    const hit = end === id && v.r.length > 1 && (!on || !v.at || v.thru || v.at !== id) && !v.box;
+    let stroke = n.bad ? 'var(--att)' : 'var(--line)', sw = n.bad ? 2 : 1.2;
+    if (hit) { stroke = 'var(--att)'; sw = 3; }
+    if (caught || rang) { stroke = 'var(--alert)'; sw = 3; }
+    h += `<g opacity="${off ? .35 : 1}">`;
+    if (caught || rang) h += `<rect x="${x - bw / 2 - 6}" y="${y - bh / 2 - 6}" width="${bw + 12}" height="${bh + 12}" rx="10" fill="none" stroke="var(--alert)" stroke-width="1.5"/>`;
+    h += `<rect x="${x - bw / 2}" y="${y - bh / 2}" width="${bw}" height="${bh}" rx="7" fill="var(--card)" stroke="${stroke}" stroke-width="${sw}" ${off ? 'stroke-dasharray="4 3"' : ''}/>`;
+    h += `<text x="${x}" y="${y - 3}" text-anchor="middle" class="nn">${n.n}</text>`;
+    h += `<text x="${x}" y="${y + 14}" text-anchor="middle" class="ns">${off ? 'off' : (id === 'pc' && !on ? 'files' : n.s)}</text></g>`;
+  }
+  // The token travels between box edges, never resting on a label: start and
+  // end points are pulled back to just outside the first and last boxes.
+  const tp = pts.map((p) => p.slice());
+  if (tp.length > 1) {
+    const edge = (from, to) => {
+      const dx = to[0] - from[0], dy = to[1] - from[1];
+      const k = Math.max(Math.abs(dx) / (bw / 2 + 12), Math.abs(dy) / (bh / 2 + 12)) || 1;
+      return [to[0] - dx / k, to[1] - dy / k];
+    };
+    tp[0] = edge(pts[1], pts[0]);
+    tp[tp.length - 1] = edge(pts[pts.length - 2], pts[pts.length - 1]);
+    h += `<circle id="tok" r="8" fill="var(--att)" stroke="var(--card)" stroke-width="2.5" cx="${tp[0][0]}" cy="${tp[0][1]}"/>`;
+  }
+  svg.innerHTML = `<style>.zl{font-size:14px;font-weight:600;fill:var(--mute)}.el{font-size:13px;fill:var(--mute)}.nn{font-size:14px;font-weight:600;fill:var(--ink)}.ns{font-size:13px;fill:var(--mute)}</style>` + h;
+  move(tp, animate && !reduce.matches);
+}
+
+function move(pts, animate){
+  const tok = svg.querySelector('#tok');
+  if (!tok || !pts.length) return;
+  cancelAnimationFrame(anim);
+  const seg = [];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); total += d; }
+  const place = (f) => {
+    let d = f * total, i = 0;
+    while (i < seg.length - 1 && d > seg[i]) { d -= seg[i]; i++; }
+    const a = pts[i], b = pts[Math.min(i + 1, pts.length - 1)], k = seg[i] ? Math.min(1, d / seg[i]) : 1;
+    tok.setAttribute('cx', a[0] + (b[0] - a[0]) * k);
+    tok.setAttribute('cy', a[1] + (b[1] - a[1]) * k);
+  };
+  if (!animate || !total) { place(1); return; }
+  const t0 = performance.now(), dur = 900 + total * .9;
+  const tick = (t) => { const f = Math.min(1, (t - t0) / dur); place(1 - (1 - f) ** 3); if (f < 1) anim = requestAnimationFrame(tick); };
+  place(0);
+  anim = requestAnimationFrame(tick);
+}
+
+function render(animate){
+  const list = STEPS[sc], s = list[step];
+  $('chips').innerHTML = list.map((x, i) => `<button class="chip" data-i="${i}" ${i === step ? 'aria-current="step"' : ''}><b>${i + 1}</b>${x.t}</button>`).join('');
+  $('k').textContent = `Step ${step + 1} of ${list.length}, ${sc === 'out' ? 'from the internet' : 'from inside the Wi-Fi'}`;
+  $('st').textContent = s.t;
+  $('act').textContent = s.act;
+  $('w-tag').textContent = s.w.tag; $('w-txt').textContent = s.w.txt;
+  $('n-tag').textContent = s.n.tag; $('n-txt').textContent = s.n.txt;
+  $('c-with').classList.toggle('on', mode === 'w');
+  $('c-no').classList.toggle('on', mode === 'n');
+  const v = s[mode];
+  $('outcome').innerHTML = `<i style="--c:${mode === 'w' ? 'var(--alert)' : 'var(--att)'}"></i>`;
+  $('outcome').append(`${mode === 'w' ? 'With the honeypot' : 'Without it'}: ${v.tag}`);
+  for (const [id, val] of [['sc-out', sc === 'out'], ['sc-in', sc === 'in'], ['m-with', mode === 'w'], ['m-no', mode === 'n']]) $(id).setAttribute('aria-pressed', val);
+  $('prev').disabled = step === 0;
+  $('next').disabled = step === list.length - 1;
+  draw(animate);
+}
+
+function stop(){ clearInterval(playing); playing = null; $('play').textContent = 'Play'; }
+function go(i){ step = Math.max(0, Math.min(STEPS[sc].length - 1, i)); render(true); }
+
+$('chips').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) { stop(); go(Number(b.dataset.i)); } });
+$('prev').addEventListener('click', () => { stop(); go(step - 1); });
+$('next').addEventListener('click', () => { stop(); go(step + 1); });
+$('play').addEventListener('click', () => {
+  if (playing) { stop(); return; }
+  if (step === STEPS[sc].length - 1) step = -1;
+  $('play').textContent = 'Pause';
+  go(step + 1);
+  playing = setInterval(() => { if (step >= STEPS[sc].length - 1) stop(); else go(step + 1); }, 3600);
+});
+$('sc-out').addEventListener('click', () => { stop(); sc = 'out'; step = 0; render(true); });
+$('sc-in').addEventListener('click', () => { stop(); sc = 'in'; step = 0; render(true); });
+$('m-with').addEventListener('click', () => { mode = 'w'; render(true); });
+$('m-no').addEventListener('click', () => { mode = 'n'; render(true); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input,textarea')) return;
+  if (e.key === 'ArrowRight') { stop(); go(step + 1); }
+  if (e.key === 'ArrowLeft') { stop(); go(step - 1); }
+});
+
+// Scorecard
+const rows = [];
+for (const [key, name] of [['out', 'From the internet'], ['in', 'From inside the Wi-Fi']]) {
+  rows.push(`<tr class="grp"><th colspan="4">${name}</th></tr>`);
+  STEPS[key].forEach((s, i) => rows.push(`<tr><td>${i + 1}. ${s.t}</td><td>${s.act.split('. ')[0].replace(/\.$/, '')}.</td><td class="w">${s.w.tag}</td><td class="n">${s.n.tag}</td></tr>`));
+}
+document.querySelector('#score tbody').innerHTML = rows.join('');
+
+let lastW = 0, lastH = 0;
+const ro = new ResizeObserver(() => { const W = svg.clientWidth, H = svg.clientHeight; if (W !== lastW || H !== lastH) { lastW = W; lastH = H; draw(false); } });
+ro.observe(svg);
+render(false);
+}
+</script>
+</body>
+</html>

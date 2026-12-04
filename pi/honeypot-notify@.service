@@ -1,0 +1,8 @@
+[Unit]
+Description=Honeypot: tell Discord that %i has stopped
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node %h/honeypot/tools/notify.mjs %i
+Nice=19
+NoNewPrivileges=yes

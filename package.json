@@ -1,0 +1,9 @@
+{
+  "name": "honeywire",
+  "version": "1.0.0",
+  "private": true,
+  "description": "One-way honeypot and intrusion tripwire for a Raspberry Pi: LAN tripwire, internet login trap and Pi watch. Records text only, never runs anything.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}
