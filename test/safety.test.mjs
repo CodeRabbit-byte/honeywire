@@ -71,10 +71,12 @@ test('no file outside test/ is named so that node --test would run it', () => {
 
 test('no home address, user name or live trap location is written into the code', () => {
   // These are public. The real LAN range is detected (pi/lan-cidr.sh); the
-  // trusted PC, honey files and canaries live only in data/ on the Pi.
+  // trusted PC, honey files, canaries and extra ports live only on the Pi
+  // (data/ and /etc/honeypot).
   const files = ['sensor', 'lib', 'collector', 'watch', 'tools', 'pi', 'background', 'docs']
     .filter((d) => fs.existsSync(path.join(ROOT, d))) // the Pi gets no background/ or docs/
-    .flatMap((d) => fs.readdirSync(path.join(ROOT, d)).map((f) => path.join(d, f)))
+    .flatMap((d) => fs.readdirSync(path.join(ROOT, d), { recursive: true }).map((f) => path.join(d, f)))
+    .filter((f) => fs.statSync(path.join(ROOT, f)).isFile())
     .concat(['README.md', 'package.json']);
   for (const f of files) {
     if (f === path.join('background', 'pi.json')) continue; // git-ignored, local only

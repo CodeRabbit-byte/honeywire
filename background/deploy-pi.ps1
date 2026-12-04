@@ -15,7 +15,7 @@ try { & $tar -czf $tgz sensor lib collector watch tools pi test README.md packag
 if ($LASTEXITCODE -ne 0) { Write-Host 'Could not pack the code.'; exit 1 }
 & scp @ssh $tgz "$($cfg.host):honeypot-deploy.tgz"
 if ($LASTEXITCODE -ne 0) { Remove-Item $tgz; Write-Host 'Could not copy to the Pi.'; exit 1 }
-& ssh @ssh $cfg.host "mkdir -p $($cfg.dir) && rm -rf $($cfg.dir)/sensor $($cfg.dir)/lib $($cfg.dir)/collector $($cfg.dir)/watch $($cfg.dir)/tools $($cfg.dir)/test && tar -xzf honeypot-deploy.tgz -C $($cfg.dir) && rm honeypot-deploy.tgz && bash $($cfg.dir)/pi/install.sh"
+& ssh @ssh $cfg.host "mkdir -p $($cfg.dir) && rm -rf $($cfg.dir)/sensor $($cfg.dir)/lib $($cfg.dir)/collector $($cfg.dir)/watch $($cfg.dir)/tools $($cfg.dir)/test $($cfg.dir)/pi && tar -xzf honeypot-deploy.tgz -C $($cfg.dir) && rm honeypot-deploy.tgz && bash $($cfg.dir)/pi/install.sh"
 $code = $LASTEXITCODE
 Remove-Item $tgz
 if ($code -ne 0) { Write-Host 'Deploy failed.'; exit 1 }

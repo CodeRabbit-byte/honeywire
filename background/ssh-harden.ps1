@@ -9,12 +9,14 @@
 #      the key again. If that does not happen within 90 seconds, the Pi
 #      rolls the change back by itself.
 # Your open sessions stay open either way.
+# The script runs from a root-only copy checked against this PC (verified-sudo.ps1).
 param([switch]$Undo)
+. (Join-Path $PSScriptRoot 'verified-sudo.ps1')
 $cfg = Get-Content (Join-Path $PSScriptRoot 'pi.json') -Raw | ConvertFrom-Json
 $script = "$($cfg.dir)/pi/ssh-harden.sh"
 
 if ($Undo) {
-  & ssh -t -o ConnectTimeout=10 $cfg.host "sudo bash $script --undo"
+  & ssh -t -o ConnectTimeout=10 $cfg.host (Get-VerifiedSudo $cfg.dir 'ssh-harden.sh' '--undo')
   exit $LASTEXITCODE
 }
 
@@ -39,7 +41,7 @@ $job = Start-Job -ArgumentList $cfg.host, $nonce, $keyOnly -ScriptBlock {
   }
   'gave up'
 }
-& ssh -t -o ConnectTimeout=10 $cfg.host "sudo bash $script --apply $nonce"
+& ssh -t -o ConnectTimeout=10 $cfg.host (Get-VerifiedSudo $cfg.dir 'ssh-harden.sh' "--apply $nonce")
 $code = $LASTEXITCODE
 Stop-Job $job -ErrorAction SilentlyContinue
 Remove-Job $job -Force -ErrorAction SilentlyContinue

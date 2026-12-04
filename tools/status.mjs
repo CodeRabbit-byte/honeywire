@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { summarize } from '../collector/digest.mjs';
 import { dayKey } from '../collector/store.mjs';
+import { aliveFile } from '../lib/where.mjs';
 
 const DATA = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const read = (f) => { try { return fs.readFileSync(path.join(DATA, f), 'utf8'); } catch { return null; } };
@@ -23,7 +24,7 @@ const geo = JSON.parse(read('geo/meta.json') ?? 'null');
 console.log(`country table: ${geo ? geo.month + ', ' + geo.rows + ' rows' : 'not downloaded yet (first digest fetches it)'}`);
 console.log(`webhook ${read('discord.json') ? 'set' : 'not set'}`);
 if (st.snoozedUntil) console.log(`LAN alerts SNOOZED until ${new Date(st.snoozedUntil).toTimeString().slice(0, 5)} (snooze.cmd -Off to end)`);
-const alive = JSON.parse(read('watch-alive.json') ?? 'null');
-console.log(`Pi watch checked in ${alive?.at ? Math.round((Date.now() - alive.at) / 1000) + 's ago' : 'never'}`);
-const honey = JSON.parse(read('watch.json') ?? 'null')?.honey ?? [];
-console.log(`honey files armed: ${honey.length ? honey.map((h) => '~/' + h).join(', ') : 'none'}`);
+// Counts only: the honey file names are root's secret (sudo cat /etc/honeypot/watch.json).
+let alive = null;
+try { alive = JSON.parse(fs.readFileSync(aliveFile(DATA), 'utf8')); } catch {}
+console.log(`Pi watch (${alive?.root ? 'root' : 'user'}) checked in ${alive?.at ? Math.round((Date.now() - alive.at) / 1000) + 's ago' : 'never'}, honey files armed: ${alive?.honey ?? '?'}`);

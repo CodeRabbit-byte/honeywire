@@ -15,13 +15,15 @@ set -euo pipefail
 
 CONF=/etc/ssh/sshd_config.d/10-honeypot-hardening.conf
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
-OWNER="$(stat -c %U "$SRC")"
+# Set by root.cmd/ssh-harden.cmd, which run this from a checked root-only copy.
+OWNER="${HONEYPOT_OWNER:-$(stat -c %U "$SRC")}"
 # The home network range (for example 10.0.0.0/24), from the Pi's own
 # address; set LAN_CIDR=... to override.
 LAN_CIDR="${LAN_CIDR:-$(bash "$SRC/pi/lan-cidr.sh")}" || { echo "could not work out the home network range; run with LAN_CIDR=192.168.x.0/24"; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 1; }
 [ "$OWNER" != root ] || { echo "the project folder must belong to the normal user"; exit 1; }
+[[ "$OWNER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "unexpected user name: $OWNER"; exit 1; }
 
 reload() {
   sshd -t

@@ -1,6 +1,5 @@
 // End-to-end check of the alert paths (run on the Pi by test-alert.cmd).
 // Not named test-*.mjs on purpose: node --test would run it on every deploy.
-// Not named test-*.mjs on purpose: node --test would run it on every deploy.
 //   1. posts a test message straight to the Discord webhook;
 //   2. connects to the Pi's own fake FTP port (127.0.0.1:21) and checks that
 //      the hit went sensor -> pipe -> collector and was counted. That hit
@@ -13,6 +12,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readWebhook, post } from '../lib/discord.mjs';
+import { aliveFile } from '../lib/where.mjs';
 
 const DATA = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), 'utf8')); } catch { return null; } };
@@ -44,7 +44,8 @@ else {
 const st = readJson('status.json');
 say(st && Date.now() - st.updated < 120000, `collector status updated ${ago(st?.updated)}`);
 say(st?.sensorLastSeen && Date.now() - st.sensorLastSeen < 15 * 60000, `sensor heartbeat ${ago(st?.sensorLastSeen)}`);
-const alive = readJson('watch-alive.json');
+let alive = null;
+try { alive = JSON.parse(fs.readFileSync(aliveFile(DATA), 'utf8')); } catch {}
 say(alive?.at && Date.now() - alive.at < 5 * 60000, `Pi watch checked in ${ago(alive?.at)}`);
 if (st?.snoozedUntil) console.log(`note  LAN alerts are snoozed until ${new Date(st.snoozedUntil).toTimeString().slice(0, 5)}`);
 console.log(failed ? `${failed} check(s) failed.` : 'All checks passed. Look in Discord for the test message and a LAN tripwire alert from 127.0.0.1.');

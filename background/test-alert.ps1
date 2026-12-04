@@ -5,5 +5,5 @@
 # minute. You should then see two Discord messages: the test, and a LAN
 # tripwire alert from 127.0.0.1.
 $cfg = Get-Content (Join-Path $PSScriptRoot 'pi.json') -Raw | ConvertFrom-Json
-& ssh -o BatchMode=yes -o ConnectTimeout=10 $cfg.host "echo sensor: `$(systemctl is-active honeypot-sensor.service), collector: `$(systemctl --user is-active honeypot-collector.service), watch: `$(systemctl --user is-active honeypot-watch.service); cd $($cfg.dir) && node tools/check-alerts.mjs"
+& ssh -o BatchMode=yes -o ConnectTimeout=10 $cfg.host "echo sensor: `$(systemctl is-active honeypot-sensor.service), collector: `$(systemctl --user is-active honeypot-collector.service), watch: `$(systemctl is-active honeypot-watch.service 2>/dev/null | grep -qx active && echo active-root || systemctl --user is-active honeypot-watch.service); cd $($cfg.dir) && node tools/check-alerts.mjs"
 if ($LASTEXITCODE -ne 0) { Write-Host 'Some checks failed (see above).'; exit 1 }

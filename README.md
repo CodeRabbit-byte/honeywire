@@ -19,6 +19,12 @@ Debian with systemd and ufw. Setup runs from a Windows PC with OpenSSH.
   - Each one records the login tried (basic or digest web auth, MQTT user
     and password, Redis AUTH, MySQL user name) and refuses with a fixed
     reply.
+  - **Private extra ports.** That list is public, so someone who has read
+    it could steer clear of exactly those ports. `root.cmd` therefore opens
+    three more on each Pi: two picked at random from common service ports
+    and one random high port. They are kept in `/etc/honeypot/extra-ports.json`
+    (root only) and handed to the sensor by systemd; neither the code nor the
+    logs name them. `root.cmd -NewPorts` picks new ones.
 - **Internet login trap.** The router forwards outside port 22 to the Pi's
   2222 (fake SSH) and outside port 23 to 2323 (fake Telnet).
   - It records the usernames and passwords that bots try, and the SSH client
@@ -54,16 +60,22 @@ Debian with systemd and ufw. Setup runs from a Windows PC with OpenSSH.
     addresses.
   - The report comment holds only counts: no passwords, ports or local
     addresses.
-- **Pi watch** (`watch/`, its own user unit). This watches the real Pi, not
-  the honeypot. Each check's first run records a baseline silently. It
-  alerts on:
+- **Pi watch** (`watch/`). This watches the real Pi, not the honeypot.
+  `root.cmd` runs it as **root** (`honeypot-watch` system unit, code in
+  root-owned `/opt/honeypot`), so someone who gets your user's shell cannot
+  stop it, read its settings, or fake its check-ins. Its settings, state and
+  webhook copy are in root-only files. It is still boxed in: a read-only
+  system, only the capabilities to read files and see which process owns a
+  port, and it writes in your home folder only through a child process that
+  runs as you. Until `root.cmd` has run, it runs as your user. Each
+  check's first run records a baseline silently. It alerts on:
   - SSH logins from an address not in `trustedSsh`, and bursts of failed
     logins;
   - sudo use and wrong sudo passwords;
   - any new TCP port listening;
   - changes to files that grant access: SSH keys, sshd config, sudoers,
-    cron, systemd units, passwd/group/shadow, shell start-up files and
-    `/etc/ld.so.preload`;
+    cron and every user's crontab, systemd units, passwd/group/shadow, shell
+    start-up files and `/etc/ld.so.preload`;
   - packages installed or upgraded, reboots needed, and kernel or firmware
     updates waiting;
   - under 5 GB of free disk;
@@ -91,12 +103,16 @@ Debian with systemd and ufw. Setup runs from a Windows PC with OpenSSH.
     are held back for 10 minutes.
   - Listing a folder (`ls`) does not trip them. Reading them does (`cat`,
     `grep -r ~`, a file manager preview).
+  - The list is hidden. `inotifywait` reads it from a root-only file, so
+    the process list shows no trap names, and the journal and `status.cmd`
+    give only a count.
   - The default names are in this code, so **set your own** in
-    `watch.honeyFiles` (see Private settings).
+    `honeyFiles` (see Private settings).
 - **The watch is watched.** The Pi watch checks in every minute. If it stops
-  checking in for 10 minutes (for example after `systemctl --user stop`,
-  which the crash watchdog does not see), the collector warns on Discord.
-  The Pi watch in turn warns when the collector stops.
+  checking in for 10 minutes, the collector warns on Discord. The root Pi
+  watch writes its check-in to `/run/honeypot-watch`, where only root can
+  write, so it cannot be faked. The Pi watch in turn warns when the
+  collector stops.
 - **Log fingerprint.** Each daily digest ends with the SHA-256 of the
   previous day's whole log. Discord keeps that copy where the Pi cannot
   change it.
@@ -222,14 +238,24 @@ matters:
   The sandbox limits what such an attacker could do (no home folders, no
   outbound connections, no writes outside the FIFO), but only a separate
   device would isolate it completely.
-- **Someone with your user's shell on the Pi** can stop the user-level parts
-  (the collector and the Pi watch). Each part warns when the other stops
-  checking in, and the honey files, the SSH login alert and the sudo alert
-  are meant to fire before it gets that far. Someone with root can turn off
-  everything.
+- **Someone with your user's shell on the Pi** can stop or change the
+  collector (LAN alerts, digests), which runs as your user. The root Pi
+  watch then warns that the collector stopped, and its SSH login, sudo,
+  honey file and file-change alerts keep working. That person cannot stop
+  the root watch or read its settings. They can see listening ports
+  (`ss -tln`), so the private extra ports protect against intruders
+  elsewhere on the network, not ones already on the Pi.
+- **Someone with root** can turn off everything. Only a check from outside
+  the Pi (a dead-man switch) would notice that.
+- **Root never runs code from your folder unchecked.** `root.cmd` and
+  `ssh-harden.cmd` have the Pi copy the code into a root-only folder,
+  compare it byte for byte with the PC's copy (SHA-256), and refuse to run
+  if it differs. Someone who changed the code on the Pi cannot get it run as
+  root.
 - **The code is public.** Anyone can read what is watched. For that reason
-  the trap locations (honey file names, canary files) and your addresses are
-  settings that stay on your own machines, never in this repository.
+  the trap locations (honey file names, canary files, extra ports) and your
+  addresses are settings that stay on your own machines, never in this
+  repository.
 
 ## Resource use
 
@@ -261,17 +287,21 @@ From Windows, in `background\`:
 2. Run `deploy-pi.cmd`. It copies the code to `~/honeypot` on the Pi, runs
    the tests there and starts the collector and the watch (systemd user
    units).
-3. Run `root.cmd`. It installs the sensor, and the Pi asks for its sudo
-   password in that window. It creates:
+3. Run `discord.cmd` to set the Discord webhook. The input is hidden and is
+   sent over SSH stdin.
+4. Write your private settings (next section).
+5. Run `root.cmd`. The Pi asks for its sudo password in that window. It
+   first checks the code on the Pi matches this PC, then creates:
    - the `hpsensor` user and the key;
    - the FIFO and the `/opt/honeypot` copy;
-   - the `honeypot-sensor` system unit;
+   - the private extra ports;
+   - the `honeypot-sensor` and `honeypot-watch` system units (the Pi
+     watch moves from your user to root, and takes its settings, state and
+     a copy of the webhook with it);
    - the ufw rules.
 
-   Run it again after any change under `sensor/` or `lib/`.
-4. Run `discord.cmd` to set the Discord webhook. The input is hidden and is
-   sent over SSH stdin.
-5. Write your private settings (next section).
+   Run it again after any change under `sensor/`, `lib/` or `watch/`
+   (`deploy-pi.cmd` says when), and after changing the webhook.
 6. On the router, forward TCP **22 to `<pi-address>:2222`** and TCP **23 to
    `<pi-address>:2323`**, and reserve the Pi's address in DHCP. Forward
    nothing else. Without this step the LAN tripwire still works, but the
@@ -285,19 +315,27 @@ Optional extras:
 - `test-alert.cmd` checks every alert path.
 - `status.cmd` shows whether every part runs, the sensor's memory, today's
   counts and any rejected lines.
-- `root.cmd -Uninstall` removes the sensor, its user, key, FIFO and firewall
-  rules.
+- `root.cmd -NewPorts` picks new private extra ports.
+- `root.cmd -Uninstall` removes the sensor, the root Pi watch and its
+  settings, the user, key, FIFO and firewall rules.
 
 ### Private settings
 
-Create `~/honeypot/data/config.json` on the Pi with mode 600. Use your own
-values: they are the part an attacker must not know.
+Use your own values: they are the part an attacker must not know.
+
+Before the first `root.cmd`, create `~/honeypot/data/config.json` on the Pi
+with mode 600:
 
 ```json
 { "ignoreLan": ["<address of a scanner you run>"],
   "watch": { "trustedSsh": ["<your PC's LAN address>"],
              "honeyFiles": ["<path>/<name>", "<path>/<name>", "<path>/<name>"] } }
 ```
+
+`root.cmd` moves the `watch` part into `/etc/honeypot/watch.json` (root
+only) and removes `honeyFiles` and `trustedSsh` from `data/config.json`.
+After that, change them with `sudo nano /etc/honeypot/watch.json`. That
+file holds the same keys without the `watch` wrapper.
 
 - `watch.trustedSsh` lists the addresses that may log in over SSH without
   an alert. Other logins alert once per address per day. It is empty by
@@ -354,14 +392,16 @@ collector/  reads the FIFO, checks lines, logs, alerts, daily digest, health, de
             canaries, AbuseIPDB, history + weekly report + log fingerprint, snooze, watch check
 watch/      Pi watch: logins, sudo, ports, access files, honey files, updates, disk, public IP
 tools/      status, notify (watchdog post), add-canary, snooze, verify-log, check-alerts
-pi/         systemd units, install.sh (user part), install-root.sh (sudo part), ssh-harden.sh (sudo),
-            lan-cidr.sh (home network range)
+pi/         systemd user units, install.sh (user part), install-root.sh (sudo part),
+            ssh-harden.sh (sudo), lan-cidr.sh (home network range), root/ (root Pi watch units)
 background/ Windows scripts: deploy-pi, root, discord, status, abuseipdb, canary, snooze,
-            test-alert, ssh-harden
+            test-alert, ssh-harden; verified-sudo (checks the Pi's code before any sudo run)
 docs/       attack-map.html, an interactive map of the attacks and defences
 test/       node --test suites
 data/       on the Pi only, never committed: events, status, secrets (webhook, keys, canaries),
             private config
+/etc/honeypot, /var/lib/honeypot-watch   on the Pi, root only: signing key, extra ports,
+            Pi watch settings, state and webhook copy
 ```
 
 ## Notes

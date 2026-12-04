@@ -1,6 +1,12 @@
 // Pi watch: alerts on signs that someone got into the real Pi, not the
-// honeypot. Runs as the normal Pi user (pi/honeypot-watch.service) and
-// only reads what that user can already read.
+// honeypot.
+//
+// After root.cmd it runs as root (pi/root/honeypot-watch.service, code in
+// root-owned /opt/honeypot, HONEYWATCH_OWNER set). Then someone who gets the
+// normal user's shell cannot stop it, read its settings (the honey file
+// list), see that list in the process table, or fake its check-ins. Its
+// settings, state and webhook live in root-only files. Before root.cmd it
+// runs as the normal user from ~/honeypot with everything in data/.
 //
 //   SSH logins from an address not in trustedSsh, bursts of failed logins
 //   sudo use and failed sudo passwords
@@ -17,31 +23,59 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readWebhook, post, code } from '../lib/discord.mjs';
 import {
   parseAuth, parseListen, listenKey, diffFiles, parseAptHistory, parseUpgradable, HELD, validIpv4,
-  HONEY_DEFAULTS, validHoneyPath, honeyContent, parseInotify, recentProcs, honeyLine,
+  HONEY_DEFAULTS, validHoneyPath, parseInotify, recentProcs, honeyLine,
 } from './checks.mjs';
+import { makeHoney } from './make-honey.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DATA = path.join(ROOT, 'data');
-const WEBHOOK_FILE = path.join(DATA, 'discord.json');
-const CONFIG_FILE = path.join(DATA, 'config.json');
-const STATE_FILE = path.join(DATA, 'watch.json');
-const STATUS_FILE = path.join(DATA, 'status.json');
-const ALIVE_FILE = path.join(DATA, 'watch-alive.json'); // the collector checks this
-const HOME = os.homedir();
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MIN = 60000, HOUR = 60 * MIN;
 
+// The user whose home folder is watched. As root it comes from the unit.
+function owner() {
+  const name = process.env.HONEYWATCH_OWNER;
+  if (!name) return { system: false, home: os.homedir(), uid: null, gid: null };
+  if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(name)) throw new Error('bad HONEYWATCH_OWNER');
+  const line = fs.readFileSync('/etc/passwd', 'utf8').split('\n').find((l) => l.startsWith(name + ':'));
+  const f = line?.split(':');
+  if (!f || f.length < 7 || !path.isAbsolute(f[5])) throw new Error(`no such user: ${name}`);
+  return { system: true, name, home: f[5], uid: Number(f[2]), gid: Number(f[3]) };
+}
+const OWNER = owner();
+const HOME = OWNER.home;
+const DATA = OWNER.system
+  ? (path.isAbsolute(process.env.HONEYWATCH_DATA ?? '') ? process.env.HONEYWATCH_DATA : path.join(HOME, 'honeypot', 'data'))
+  : path.resolve(HERE, '..', 'data');
+const STATE_DIR = OWNER.system ? (process.env.STATE_DIRECTORY || '/var/lib/honeypot-watch') : DATA;
+const WEBHOOK_FILE = OWNER.system ? '/etc/honeypot/discord.json' : path.join(DATA, 'discord.json');
+const CONFIG_FILE = OWNER.system ? '/etc/honeypot/watch.json' : path.join(DATA, 'config.json');
+const STATE_FILE = path.join(STATE_DIR, OWNER.system ? 'state.json' : 'watch.json');
+const HONEY_LIST = path.join(STATE_DIR, 'honey.list'); // handed to inotifywait --fromfile
+const STATUS_FILE = path.join(DATA, 'status.json');
+const ALIVE_FILE = OWNER.system ? (process.env.RUNTIME_DIRECTORY || '/run/honeypot-watch') + '/alive.json' : path.join(DATA, 'watch-alive.json');
+
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
-const writeJson = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v) + '\n', { mode: 0o600 }); fs.renameSync(f + '.tmp', f); };
+const writeJson = (f, v, mode = 0o600) => {
+  fs.writeFileSync(f + '.tmp', JSON.stringify(v) + '\n', { mode });
+  fs.chmodSync(f + '.tmp', mode); // the unit's UMask would otherwise narrow it
+  fs.renameSync(f + '.tmp', f);
+};
 const run = (cmd, args) => new Promise((r) => execFile(cmd, args, { timeout: 60000, maxBuffer: 4 << 20 }, (err, out) => r(err && !out ? null : String(out))));
 
+// As root the settings file is the watch section itself; as the user it is
+// the "watch" key of data/config.json.
+function settings() {
+  const c = readJson(CONFIG_FILE, {});
+  return (OWNER.system ? c : c.watch) ?? {};
+}
+
 function config() {
-  const w = readJson(CONFIG_FILE, {}).watch ?? {};
+  const w = settings();
   return {
     on: w.enabled !== false,
     trustedSsh: Array.isArray(w.trustedSsh) ? w.trustedSsh : [], // your own PC's address goes in data/config.json
@@ -56,6 +90,9 @@ const state = {
   honeyMade: [], honey: [],
   ...readJson(STATE_FILE, {}),
 };
+// First start as root: it can read more than the user could (/etc/shadow,
+// every crontab), so the file baseline is taken again silently.
+if (OWNER.system && state.mode !== 'system') { state.mode = 'system'; state.files = null; }
 const save = () => { try { writeJson(STATE_FILE, state); } catch (e) { console.error('state save failed:', e.code ?? e.message); } };
 
 // ---- Discord, max 20 messages an hour ----
@@ -164,7 +201,8 @@ const FILES = [
   '/etc/passwd', '/etc/group', '/etc/shadow', '/etc/sudoers', '/etc/ssh/sshd_config',
   '/etc/crontab', '/etc/ld.so.preload', '/etc/rc.local', '/etc/hosts',
 ];
-const DIRS = ['/etc/sudoers.d', '/etc/ssh/sshd_config.d', '/etc/cron.d', '/etc/systemd/system', `${HOME}/.config/systemd/user`, `${HOME}/.ssh`];
+const DIRS = ['/etc/sudoers.d', '/etc/ssh/sshd_config.d', '/etc/cron.d', '/etc/systemd/system', `${HOME}/.config/systemd/user`, `${HOME}/.ssh`,
+  '/var/spool/cron/crontabs']; // every user's crontab; readable as root only
 
 function sig(p) {
   let st;
@@ -309,9 +347,26 @@ let honeyOff = false;
 const honeyNoted = new Map();
 
 function honeyList() {
-  const w = readJson(CONFIG_FILE, {}).watch ?? {};
+  const w = settings();
   if (w.honeyFiles === false) return [];
-  return Array.isArray(w.honeyFiles) ? w.honeyFiles.filter(validHoneyPath) : HONEY_DEFAULTS;
+  return Array.isArray(w.honeyFiles) ? w.honeyFiles.filter(validHoneyPath).slice(0, 20) : HONEY_DEFAULTS;
+}
+
+// Missing honey files are created as the home folder's owner, never as root
+// (see make-honey.mjs). Resolves to the list of paths created.
+function createHoney(rels) {
+  if (!OWNER.system) return Promise.resolve(makeHoney(HOME, rels).made);
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, [path.join(HERE, 'make-honey.mjs')], {
+      uid: OWNER.uid, gid: OWNER.gid, cwd: HOME, stdio: ['pipe', 'pipe', 'ignore'],
+      env: { HOME, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' },
+    });
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('error', () => resolve([]));
+    p.on('close', () => { try { resolve(JSON.parse(out).made ?? []); } catch { resolve([]); } });
+    p.stdin.end(JSON.stringify(rels));
+  });
 }
 
 async function onHoney(line) {
@@ -328,40 +383,43 @@ async function onHoney(line) {
   if (gone && honeyProc) honeyProc.kill(); // re-armed (and the file put back) on exit
 }
 
-function armHoney() {
+async function armHoney() {
   if (honeyOff) return;
   honey = new Map();
   const made = new Set(state.honeyMade);
-  for (const rel of honeyList()) {
+  const list = honeyList();
+  for (const rel of await createHoney(list.filter((r) => !fs.existsSync(path.join(HOME, r))))) made.add(rel);
+  let skipped = 0;
+  for (const rel of list) {
     const abs = path.join(HOME, rel);
-    try {
-      if (!fs.existsSync(abs)) {
-        fs.mkdirSync(path.dirname(abs), { recursive: true, mode: 0o700 });
-        fs.writeFileSync(abs, honeyContent(rel, randomBytes), { mode: 0o600, flag: 'wx' });
-        made.add(rel);
-      }
-      if (!made.has(rel)) { console.error(`honey file skipped, a real file is there: ~/${rel}`); continue; }
-      if (fs.lstatSync(abs).isFile()) honey.set(abs, rel);
-    } catch (e) { console.error(`honey file ~/${rel}:`, e.code ?? e.message); }
+    // Log no paths: the journal may be readable by the normal user.
+    if (!made.has(rel)) { skipped++; continue; }
+    try { if (fs.lstatSync(abs).isFile()) honey.set(abs, rel); } catch {}
   }
+  if (skipped) console.error(`${skipped} honey file(s) skipped: a real file is at that path`);
   state.honeyMade = [...made];
   state.honey = [...honey.values()];
   save();
   if (!honey.size) return;
-  const p = spawn('inotifywait', ['-m', '-q', '--format', '%e\t%w', '-e', 'open,access,modify,attrib,move_self,delete_self', ...honey.keys()],
+  // The paths go in a root-only file, not on the command line, so `ps` shows
+  // no trap names.
+  fs.writeFileSync(HONEY_LIST, [...honey.keys()].join('\n') + '\n', { mode: 0o600 });
+  fs.chmodSync(HONEY_LIST, 0o600);
+  const p = spawn('inotifywait', ['-m', '-q', '--no-dereference', '--format', '%e\t%w', '-e', 'open,access,modify,attrib,move_self,delete_self', '--fromfile', HONEY_LIST],
     { stdio: ['ignore', 'pipe', 'ignore'] });
   honeyProc = p;
   readline.createInterface({ input: p.stdout }).on('line', (l) => { onHoney(l).catch((e) => console.error('honey alert failed:', e.message)); });
   p.on('error', (e) => {
     if (e.code === 'ENOENT') { honeyOff = true; console.error('honey files off: inotifywait is not installed (apt install inotify-tools)'); }
   });
-  p.on('close', () => { if (honeyProc === p) honeyProc = null; if (!honeyOff) setTimeout(armHoney, 30000); });
+  p.on('close', () => { if (honeyProc === p) honeyProc = null; if (!honeyOff) setTimeout(rearm, 30000); });
 }
+const rearm = () => { armHoney().catch((e) => console.error('honey files:', e.message)); };
 
 function main() {
-  fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
   followJournal();
-  armHoney();
+  rearm();
   const safe = (f) => () => Promise.resolve().then(f).catch((e) => console.error('check failed:', e.message));
   const every = (ms, f, first = 5000) => { setTimeout(safe(f), first); setInterval(safe(f), ms); };
   every(MIN, () => checkPorts());
@@ -370,7 +428,8 @@ function main() {
   every(10 * MIN, () => checkApt(Date.now()), 15000);
   every(10 * MIN, () => checkDisk(Date.now()), 20000);
   every(HOUR, () => checkPublicIp(), 30000);
-  every(MIN, () => writeJson(ALIVE_FILE, { at: Date.now() }), 1000);
+  // Readable by the collector (normal user); only this watch can write it.
+  every(MIN, () => writeJson(ALIVE_FILE, { at: Date.now(), honey: honey.size, root: OWNER.system }, 0o644), 1000);
   process.on('SIGTERM', () => { save(); if (honeyProc) honeyProc.kill(); process.exit(0); });
   console.error('pi watch up');
 }

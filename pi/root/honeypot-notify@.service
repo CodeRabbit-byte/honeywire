@@ -1,0 +1,15 @@
+# Tells Discord when the root Pi watch has stopped for good (OnFailure).
+# Installed by install-root.sh as /etc/systemd/system/honeypot-notify@.service.
+[Unit]
+Description=Honeypot: tell Discord that %i has stopped
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /opt/honeypot/tools/notify.mjs %i
+Environment=HONEYPOT_WEBHOOK=/etc/honeypot/discord.json
+Nice=19
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

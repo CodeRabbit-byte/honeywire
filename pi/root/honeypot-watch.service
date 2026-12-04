@@ -1,0 +1,59 @@
+# Pi watch, run as root. install-root.sh fills in @OWNER@, @HOME@ and @DATA@ and
+# installs this as /etc/systemd/system/honeypot-watch.service.
+#
+# Root, so that the normal user (or someone who got that user's shell)
+# cannot stop it, read its settings, or fake its check-ins. It still runs
+# boxed in: read-only system, only the capabilities it needs to read files
+# and process details, and it writes in the home folder only through a child
+# process that runs as that user (watch/make-honey.mjs).
+[Unit]
+Description=Pi watch, as root (logins, sudo, ports, access files, honey files, updates, disk, public IP)
+After=network-online.target
+Wants=network-online.target
+OnFailure=honeypot-notify@%n.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /opt/honeypot/watch/watch.mjs
+Environment=HONEYWATCH_OWNER=@OWNER@
+Environment=HONEYWATCH_DATA=@DATA@
+StateDirectory=honeypot-watch
+StateDirectoryMode=0700
+RuntimeDirectory=honeypot-watch
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=20
+Nice=19
+CPUQuota=20%
+MemoryMax=160M
+TasksMax=32
+UMask=0077
+
+# Read any file (shadow, every crontab, the user's 0700 folders), see which
+# process owns a new port, and drop to the user for honey files. Nothing else.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE CAP_SETUID CAP_SETGID
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=@HOME@
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { LAN_PORTS, WAN_PORTS, LIMITS, FIFO } from '../lib/config.mjs';
+import { LAN_PORTS, WAN_PORTS, LIMITS, FIFO, parseExtraPorts } from '../lib/config.mjs';
 import { Limiter } from '../lib/limits.mjs';
 import { isLan, plainIp } from '../lib/net.mjs';
 import { encode } from '../lib/frame.mjs';
@@ -56,8 +56,20 @@ function readKey() {
   return key;
 }
 
+// The private extra LAN ports (credential "ports", from
+// /etc/honeypot/extra-ports.json). A bad file means base ports only.
+function readExtra() {
+  try {
+    return parseExtraPorts(fs.readFileSync(path.join(process.env.CREDENTIALS_DIRECTORY, 'ports'), 'utf8'));
+  } catch (e) {
+    console.error('extra ports not used:', e.code ?? e.message);
+    return [];
+  }
+}
+
 async function main() {
   const key = readKey();
+  const lan = [...LAN_PORTS, ...readExtra()];
   const pipe = new PipeWriter(FIFO);
   const run = randomBytes(8).toString('hex');
   let seq = 0;
@@ -70,9 +82,10 @@ async function main() {
     seq++;
     if (line) pipe.write(line); else pipe.lost++;
   };
-  const sensor = await createSensor({ emit: send });
-  send({ k: 'start', lan: LAN_PORTS.map((p) => p.port), wan: WAN_PORTS.map((p) => p.port) });
-  console.error(`honeypot sensor up: lan ${LAN_PORTS.map((p) => p.port).join(',')} wan ${WAN_PORTS.map((p) => p.port).join(',')}`);
+  const sensor = await createSensor({ lan, emit: send });
+  send({ k: 'start', lan: lan.map((p) => p.port), wan: WAN_PORTS.map((p) => p.port) });
+  // The journal may be readable by the normal user: no private port numbers.
+  console.error(`honeypot sensor up: lan ${LAN_PORTS.map((p) => p.port).join(',')} + ${lan.length - LAN_PORTS.length} private, wan ${WAN_PORTS.map((p) => p.port).join(',')}`);
 
   setInterval(() => {
     const c = sensor.limiter.takeCounts();

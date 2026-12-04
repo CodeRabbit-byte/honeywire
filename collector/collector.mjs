@@ -24,6 +24,7 @@ import { Health } from './health.mjs';
 import { Devices, parseArp, parseRoute, sweep } from './devices.mjs';
 import { logHash, dayRecord, addDay, weeklyText } from './history.mjs';
 import * as geo from './geo.mjs';
+import { aliveFile } from '../lib/where.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
@@ -38,7 +39,6 @@ const ABUSE_FILE = path.join(DATA, 'abuseipdb.json');
 const CANARY_FILE = path.join(DATA, 'canary.json');
 const HISTORY_FILE = path.join(DATA, 'history.json');
 const SNOOZE_FILE = path.join(DATA, 'snooze.json');
-const WATCH_ALIVE_FILE = path.join(DATA, 'watch-alive.json');
 const MAX_SNOOZE = 24 * 3600000;
 const { O_RDWR, O_NONBLOCK } = fs.constants;
 const O_NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
@@ -240,7 +240,7 @@ function main(key) {
   let watchDown = false;
   const checkWatch = (now) => {
     if (!cfg.watchOn || now - born < 10 * 60000) return;
-    const at = Number(readJson(WATCH_ALIVE_FILE, {}).at) || 0;
+    const at = Number(readJson(aliveFile(DATA), {}).at) || 0;
     const stale = now - at > 10 * 60000;
     if (stale && !watchDown) {
       watchDown = true;

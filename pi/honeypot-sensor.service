@@ -10,6 +10,9 @@ Group=hpsensor
 ExecStart=/usr/bin/node --jitless /opt/honeypot/sensor/sensor.mjs
 Environment=HONEYPOT_FIFO=/run/honeypot/events
 LoadCredential=hmac:/etc/honeypot/hmac.key
+# Private extra tripwire ports; their SocketBindAllow lines are in the
+# drop-in install-root.sh writes (honeypot-sensor.service.d/extra-ports.conf).
+LoadCredential=ports:/etc/honeypot/extra-ports.json
 Restart=on-failure
 RestartSec=10
 
